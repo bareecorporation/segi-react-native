@@ -34,6 +34,13 @@ export {
 export { buildSegiContexts } from './context';
 
 export {
+  configureSegiSymbolication,
+  isSegiSymbolicationReady,
+  symbolicateSegiStack,
+  type SegiSymbolicationOptions,
+} from './symbolicate';
+
+export {
   isNativeCrashTrackingAvailable,
   installNativeHandlers,
   getStoredNativeCrashes,

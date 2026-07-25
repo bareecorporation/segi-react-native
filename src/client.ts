@@ -12,6 +12,11 @@ import {
   setSegiMaxBreadcrumbs,
 } from './scope';
 import { buildSegiContexts } from './context';
+import {
+  configureSegiSymbolication,
+  isSegiSymbolicationReady,
+  symbolicateSegiStack,
+} from './symbolicate';
 import { installSegiAutoBreadcrumbs } from './breadcrumbs';
 import type {
   SegiBeforeSendFn,
@@ -70,6 +75,7 @@ function debugLog(...args: unknown[]): void {
  * Safe to call again to update configuration.
  */
 export function initSegi(config: SegiConfig): void {
+  configureSegiSymbolication(config.symbolication ?? null);
   const projectKey = (config.projectKey ?? '').trim();
   _config = {
     projectKey,
@@ -300,6 +306,21 @@ async function sendSegiEvent(
   if (level !== 'fatal' && cfg.sampleRate < 1 && Math.random() >= cfg.sampleRate) {
     debugLog('dropped by sampleRate');
     return;
+  }
+
+  // 0a) resolve Hermes bytecode frames while the event is still in-process, so the
+  // ingest server needs no sourcemaps and dedup/fingerprints key on real source frames.
+  // Fatal events skip the load: the app is dying, and waiting on a file read can cost
+  // us the report. Once the index is resident (a non-fatal error warmed it) they use it.
+  if (typeof payload.stack === 'string' && (level !== 'fatal' || isSegiSymbolicationReady())) {
+    try {
+      const symbolicated = await symbolicateSegiStack(payload.stack);
+      if (symbolicated && symbolicated !== payload.stack) {
+        payload = {...payload, stack: symbolicated, symbolicated: true};
+      }
+    } catch (symErr) {
+      debugLog('symbolication failed — sending raw stack', symErr);
+    }
   }
 
   // 0b) dedup — suppress identical consecutive events within the window.

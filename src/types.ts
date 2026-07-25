@@ -1,3 +1,5 @@
+import type {SegiSymbolicationOptions} from './symbolicate';
+
 export type SegiLevel = 'fatal' | 'error' | 'warning' | 'info' | 'debug';
 
 /** Auto-breadcrumb instrumentation toggles. `true` enables all, `false` disables all. */
@@ -55,6 +57,12 @@ export interface SegiConfig {
   enableNativeCrashTracking?: boolean;
   /** Suppress duplicate identical events within this window (ms). Default `2000`. 0 disables. */
   dedupeWindowMs?: number;
+  /**
+   * Resolve Hermes bytecode frames to source positions on-device, using a symbol index
+   * shipped next to the JS bundle (see `symbolicate.ts`). Requires a file reader because
+   * RN core has no filesystem. Omit to send raw frames.
+   */
+  symbolication?: SegiSymbolicationOptions;
 }
 
 export interface SegiUser {

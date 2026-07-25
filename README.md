@@ -216,6 +216,63 @@ import { SegiTouchEventBoundary } from '@bareecorporation/segi-react-native/touc
 | `dedupeWindowMs` | `2000` | Suppress identical consecutive events; `0` disables. |
 | `dist` | — | Distribution / build number. |
 | `enableNativeCrashTracking` | `true` | Install native handlers + replay prior crashes. |
+| `symbolication` | — | Resolve Hermes frames on-device. See below. |
+
+## Hermes symbolication (since 0.7.0)
+
+Release bundles are Hermes bytecode, so JS frames arrive as bytecode offsets and the same
+bug fragments into a new issue per release:
+
+```
+at anonymous (address at /var/.../CodePush/<hash>/CodePush/main.jsbundle:1:6667710)
+```
+
+The SDK can resolve those frames **on-device, before the event is sent**, so the ingest
+server needs no sourcemap support and grouping keys on real source positions.
+
+It needs two things:
+
+1. **A symbol index next to the JS bundle.** Your build pipeline generates it from the
+   composed Hermes sourcemap (metro map + hermes map) and ships it beside the bundle — for
+   CodePush, inside the update zip as `CodePush/segi-symbols.json`. Format (parallel
+   arrays, `off` delta-encoded, `src: -1` marks "no data from here"):
+
+   ```json
+   {"v":1,"sources":["/src/a.ts"],"names":["fetchPlaces"],
+    "off":[1000,1000],"src":[0,-1],"line":[32,-1],"name":[0,-1]}
+   ```
+
+   Keep the whole map out of it — an index with only your own sources at full mapping
+   fidelity plus function entry points for `node_modules` is ~500KB compressed for a
+   12MB bundle, and resolves your own frames exactly.
+
+2. **A file reader**, because RN core has no filesystem:
+
+   ```ts
+   import {FileSystem} from 'react-native-file-access';
+
+   initSegi({
+     projectKey: 'segi_pk_live_…',
+     symbolication: {readTextFile: path => FileSystem.readFile(path, 'utf8')},
+   });
+   ```
+
+The index path is derived from the crash's own frames (the bundle's absolute path is in the
+frame text), so no bundle-manager API is involved and OTA/store bundles work the same way.
+
+Behavior worth knowing:
+
+- Only app-bundle frames are rewritten. `InternalBytecode.js` (Hermes async/Promise
+  polyfills), `[native code]` and native frames are left alone — running their offsets
+  through the index would invent plausible but wrong locations.
+- An address past a `src: -1` boundary is left raw. An unresolved frame beats a wrong one.
+- A missing/oversized/malformed index disables symbolication for that bundle after one
+  attempt; events still send with raw stacks.
+- The parsed index is released `retainMs` (default 30s) after the last use, so it does not
+  stay resident between error bursts.
+- `fatal` events skip a cold index load — the app is dying and a file read can cost the
+  report. They are symbolicated when the index is already resident, and native crashes
+  replayed on the next launch go through the normal path.
 
 ## Privacy
 
